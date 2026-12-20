@@ -1,0 +1,55 @@
+name: Restore cover images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "images/*.b64"
+      - ".github/workflows/restore-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Decode base64 cover images into real binary files
+        run: |
+          set -euo pipefail
+          for f in images/LongRoadHome_Kindle_ebook_cover_1600x2400.jpg images/blacktop-mercy-cover.png; do
+            if [ -f "$f.b64" ]; then
+              base64 -d "$f.b64" > "$f"
+              rm -f "$f.b64"
+            fi
+          done
+          file images/*
+      - name: Verify decoded images are valid
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import struct
+          jpg = open("images/LongRoadHome_Kindle_ebook_cover_1600x2400.jpg","rb").read()
+          png = open("images/blacktop-mercy-cover.png","rb").read()
+          assert jpg[:3] == b"\xff\xd8\xff", "book cover is not a JPEG"
+          assert jpg[-2:] == b"\xff\xd9", "book cover JPEG is truncated"
+          assert png[:8] == b"\x89PNG\r\n\x1a\n", "album cover is not a PNG"
+          print("book cover bytes:", len(jpg))
+          print("album cover bytes:", len(png))
+          PY
+      - name: Commit real binary images back to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A images
+          if git diff --cached --quiet; then
+            echo "Images already restored; nothing to commit."
+          else
+            git commit -m "Restore binary cover images from base64"
+            git push origin HEAD:main
+          fi
